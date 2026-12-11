@@ -1,0 +1,79 @@
+stages:
+  - build
+  - style
+  - test
+  - deploy
+
+default:
+  after_script:
+    - bash src/scripts/notify.sh
+
+build_app:
+  stage: build
+
+  tags:
+    - do6
+
+  script:
+    - make -C src/code-samples clean
+    - make -C src/code-samples
+    - mkdir -p src/build
+    - cp src/code-samples/DO src/build/DO
+    - test -x src/build/DO
+    - ls -lh src/build/DO
+
+  artifacts:
+    name: "DO-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - src/build/DO
+    expire_in: 30 days
+
+code_style:
+  stage: style
+
+  tags:
+    - do6
+
+  dependencies: []
+
+  script:
+    - bash src/scripts/check_style.sh
+
+integration_tests:
+  stage: test
+
+  tags:
+    - do6
+
+  dependencies:
+    - build_app
+
+  when: on_success
+  allow_failure: false
+
+  script:
+    - python3 -u src/tests/integration.py src/build/DO
+
+deploy_app:
+  stage: deploy
+
+  tags:
+    - do6
+
+  dependencies:
+    - build_app
+
+  variables:
+    DEPLOY_HOST: "10.0.2.100"
+
+  when: manual
+  allow_failure: false
+
+  resource_group: production
+  timeout: 5 minutes
+
+  environment:
+    name: production
+
+  script:
+    - bash src/scripts/deploy.sh

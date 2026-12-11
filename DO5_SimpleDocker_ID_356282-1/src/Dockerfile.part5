@@ -1,0 +1,49 @@
+FROM debian:13-slim AS builder
+
+WORKDIR /build
+
+COPY server.c /build/server.c
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        gcc \
+        libc6-dev \
+        libfcgi-dev \
+    && gcc -Wall -Wextra /build/server.c -o /build/server -lfcgi \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+
+FROM debian:13-slim
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        nginx \
+        spawn-fcgi \
+        libfcgi0t64 \
+        curl \
+    && mkdir -p \
+        /var/cache/nginx \
+        /var/lib/nginx \
+        /var/log/nginx \
+    && chown -R www-data:www-data \
+        /var/cache/nginx \
+        /var/lib/nginx \
+        /var/log/nginx \
+    && find /usr -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} + \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /build/server /app/server
+COPY nginx/nginx.conf /etc/nginx/nginx.conf
+
+USER www-data:www-data
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:81/ || exit 1
+
+STOPSIGNAL SIGQUIT
+
+CMD ["sh", "-c", "spawn-fcgi -a 127.0.0.1 -p 8080 -- /app/server && exec nginx -g 'pid /tmp/nginx.pid; daemon off;'"]
